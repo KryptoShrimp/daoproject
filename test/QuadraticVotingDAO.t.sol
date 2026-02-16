@@ -619,6 +619,127 @@ contract QuadraticVotingDAOTest is Test {
         assertEq(target.value(), 99);
         assertEq(address(target).balance, 1 ether);
     }
+
+    // ---------------------------------------------------------------
+    //  Fuzz tests
+    // ---------------------------------------------------------------
+
+    function testFuzz_QuadraticCostIsCorrect(uint256 numVotes) public {
+        numVotes = bound(numVotes, 1, 100);
+
+        uint256 id = _createStandardProposal();
+        (, , , , uint256 startTime, , , , , ) = dao.getProposal(id);
+        vm.warp(startTime);
+
+        uint256 expectedCost = numVotes * numVotes * 1 ether;
+
+        vm.startPrank(alice);
+        token.approve(address(dao), expectedCost);
+        dao.vote(id, true, numVotes);
+        vm.stopPrank();
+
+        assertEq(dao.tokensLocked(id, alice), expectedCost);
+        assertEq(dao.votesCast(id, alice), numVotes);
+    }
+
+    function testFuzz_CannotVoteMoreThanBalance(uint256 numVotes) public {
+        // Alice has 10_000 tokens. sqrt(10_000) = 100 votes max.
+        numVotes = bound(numVotes, 101, 1000);
+
+        uint256 id = _createStandardProposal();
+        (, , , , uint256 startTime, , , , , ) = dao.getProposal(id);
+        vm.warp(startTime);
+
+        vm.startPrank(alice);
+        token.approve(address(dao), type(uint256).max);
+        vm.expectRevert("Insufficient tokens for vote cost");
+        dao.vote(id, true, numVotes);
+        vm.stopPrank();
+    }
+
+    function testFuzz_VotingPeriodEnforced(uint256 warpOffset) public {
+        uint256 id = _createStandardProposal();
+        (, , , , uint256 startTime, uint256 endTime, , , , ) = dao.getProposal(id);
+
+        // Warp to random time AFTER voting ends
+        warpOffset = bound(warpOffset, 0, 365 days);
+        vm.warp(endTime + warpOffset);
+
+        vm.startPrank(alice);
+        token.approve(address(dao), 1 ether);
+        vm.expectRevert("Voting ended");
+        dao.vote(id, true, 1);
+        vm.stopPrank();
+    }
+
+    function testFuzz_ReclaimReturnsExactCost(uint256 numVotes) public {
+        numVotes = bound(numVotes, 1, 100);
+
+        uint256 id = _createStandardProposal();
+        (, , , , uint256 startTime, uint256 endTime, , , , ) = dao.getProposal(id);
+        vm.warp(startTime);
+
+        uint256 balBefore = token.balanceOf(alice);
+        uint256 expectedCost = numVotes * numVotes * 1 ether;
+
+        vm.startPrank(alice);
+        token.approve(address(dao), expectedCost);
+        dao.vote(id, true, numVotes);
+        vm.stopPrank();
+
+        assertEq(token.balanceOf(alice), balBefore - expectedCost);
+
+        vm.warp(endTime);
+
+        vm.prank(alice);
+        dao.reclaimTokens(id);
+
+        assertEq(token.balanceOf(alice), balBefore);
+    }
+
+    function testFuzz_ProposalTimingValidation(uint256 duration) public {
+        // Any duration under 1 hour should revert
+        duration = bound(duration, 0, 3599);
+
+        uint256 start = block.timestamp + 1 hours;
+        uint256 end = start + duration;
+
+        vm.prank(alice);
+        vm.expectRevert();
+        dao.createProposal("x", address(0), "", 0, start, end);
+    }
+
+    function testFuzz_MultipleVotersTallyCorrect(
+        uint256 aliceVotes,
+        uint256 bobVotes,
+        bool aliceSupport,
+        bool bobSupport
+    ) public {
+        aliceVotes = bound(aliceVotes, 1, 50);
+        bobVotes = bound(bobVotes, 1, 50);
+
+        uint256 id = _createStandardProposal();
+        (, , , , uint256 startTime, uint256 endTime, , , , ) = dao.getProposal(id);
+        vm.warp(startTime);
+
+        vm.startPrank(alice);
+        token.approve(address(dao), aliceVotes * aliceVotes * 1 ether);
+        dao.vote(id, aliceSupport, aliceVotes);
+        vm.stopPrank();
+
+        vm.startPrank(bob);
+        token.approve(address(dao), bobVotes * bobVotes * 1 ether);
+        dao.vote(id, bobSupport, bobVotes);
+        vm.stopPrank();
+
+        (, , , , , , uint256 forVotes, uint256 againstVotes, , ) = dao.getProposal(id);
+
+        uint256 expectedFor = (aliceSupport ? aliceVotes : 0) + (bobSupport ? bobVotes : 0);
+        uint256 expectedAgainst = (aliceSupport ? 0 : aliceVotes) + (bobSupport ? 0 : bobVotes);
+
+        assertEq(forVotes, expectedFor);
+        assertEq(againstVotes, expectedAgainst);
+    }
 }
 
 /// @dev Simple target contract for testing proposal execution
