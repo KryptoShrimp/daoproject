@@ -1,0 +1,69 @@
+"""
+Quadratic Voting DAO — TheGraph Subgraph Schema
+Indexes all proposals, votes, executions, and token reclamations.
+Requirement 7: store everyone's votes.
+"""
+
+type Proposal @entity {
+  "Proposal ID from the contract"
+  id: ID!
+  proposalId: BigInt!
+  proposer: Bytes!
+  description: String!
+  target: Bytes!
+  value: BigInt!
+  startTime: BigInt!
+  endTime: BigInt!
+  forVotes: BigInt!
+  againstVotes: BigInt!
+  executed: Boolean!
+  canceled: Boolean!
+  executor: Bytes
+  createdAt: BigInt!
+  createdTx: Bytes!
+  votes: [Vote!]! @derivedFrom(field: "proposal")
+}
+
+type Vote @entity {
+  "Unique: proposalId-voterAddress"
+  id: ID!
+  proposal: Proposal!
+  voter: Voter!
+  support: Boolean!
+  votes: BigInt!
+  tokensCost: BigInt!
+  newForVotes: BigInt!
+  newAgainstVotes: BigInt!
+  timestamp: BigInt!
+  transaction: Bytes!
+}
+
+type Voter @entity {
+  "Voter wallet address"
+  id: ID!
+  totalVotesCast: BigInt!
+  totalTokensSpent: BigInt!
+  proposalsVotedOn: BigInt!
+  votes: [Vote!]! @derivedFrom(field: "voter")
+  reclamations: [TokenReclamation!]! @derivedFrom(field: "voter")
+}
+
+type TokenReclamation @entity {
+  "Unique: proposalId-voterAddress"
+  id: ID!
+  proposal: Proposal!
+  voter: Voter!
+  amount: BigInt!
+  timestamp: BigInt!
+  transaction: Bytes!
+}
+
+type DAOStats @entity {
+  "Singleton: id = 'dao-stats'"
+  id: ID!
+  totalProposals: BigInt!
+  totalVotesCast: BigInt!
+  totalTokensLocked: BigInt!
+  totalExecuted: BigInt!
+  totalCanceled: BigInt!
+}
