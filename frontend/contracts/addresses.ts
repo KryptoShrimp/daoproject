@@ -1,0 +1,4 @@
+import { type Address } from "viem";
+
+export const DAO_ADDRESS = (process.env.NEXT_PUBLIC_DAO_ADDRESS ?? "0x0000000000000000000000000000000000000000") as Address;
+export const TOKEN_ADDRESS = (process.env.NEXT_PUBLIC_TOKEN_ADDRESS ?? "0x0000000000000000000000000000000000000000") as Address;
